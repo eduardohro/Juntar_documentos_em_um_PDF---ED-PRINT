@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Juntar documentos em um PDF</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"></script>
 <style>
 :root{--bg:#f6f7f9;--card:#fff;--tx:#1b1f24;--mut:#667085;--ac:#1d6fd8;--bd:#d9dde3;--hl:#e8f1fd}
 @media(prefers-color-scheme:dark){:root{--bg:#15181c;--card:#1f242a;--tx:#e8eaed;--mut:#9aa3ad;--ac:#5b9dff;--bd:#343b44;--hl:#22324a}}
@@ -28,17 +30,28 @@ button.p,.btn.p{background:var(--ac);color:#fff;border-color:var(--ac);font-weig
 #st{margin-top:10px;color:var(--mut)}
 select{padding:4px;border:1px solid var(--bd);border-radius:6px;background:var(--bg);color:var(--tx);font:inherit}
 input[type=text]{padding:7px;border:1px solid var(--bd);border-radius:6px;background:var(--bg);color:var(--tx);font:inherit}
+.row.sel{outline:2px solid var(--ac);background:var(--hl)}
+.th[draggable]{cursor:grab}
+.th img{pointer-events:none}
+.row.alvo{border-top:4px solid var(--ac)}
+#bar{position:sticky;top:0;z-index:5;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 </style>
 </head>
 <body>
 <main>
 <h1>Juntar documentos em um PDF</h1>
-<p class="s">PDFs digitais entram como estão (texto preservado). Fotos escaneadas viram páginas A4.</p>
+<p class="s">PDFs digitais entram como estão (texto preservado); PDFs protegidos entram como imagem. Fotos escaneadas viram páginas A4.</p>
 
 <div class="box">
   <label class="btn p" for="files">+ Adicionar arquivos (PDF, JPG, PNG)</label>
   <input id="files" type="file" multiple accept=".pdf,image/*" hidden>
   <span style="color:var(--mut);margin-left:8px">Dá pra adicionar várias vezes. Depois organize a ordem.</span>
+</div>
+
+<div class="box" id="bar">
+  <b id="qt">0 marcados</b> Mover para a posição <input type="text" id="dest" size="4" inputmode="numeric">
+  <button id="mv">Mover</button> <button id="limpa">Desmarcar</button>
+  <span style="color:var(--mut);flex-basis:100%">Marque vários (Shift marca um intervalo), digite o número de um documento, ou arraste pela miniatura.</span>
 </div>
 
 <div id="list"></div>
@@ -73,18 +86,67 @@ function render(){
   const L=$('#list');L.innerHTML='';
   items.forEach((it,i)=>{
     const d=document.createElement('div');
-    d.className='row'+(it.join?' j':'');
+    d.className='row'+(it.join?' j':'')+(it.sel?' sel':'');d.dataset.n=i;
     const th=it.pdf?'<div class="th">PDF</div>':`<div class="th"><img src="${it.url}" style="transform:rotate(${it.rot*90}deg)"></div>`;
     const ld=it.pdf?'':`<label style="display:block">Tamanho: <select data-l="${i}"><option value="" ${!it.fill?'selected':''}>Normal</option><option value="h" ${it.fill==='h'?'selected':''}>Folha inteira, horizontal (sem bordas)</option><option value="v" ${it.fill==='v'?'selected':''}>Folha inteira, vertical (sem bordas)</option><option value="o" ${it.fill==='o'?'selected':''}>Documento aberto (RG), tamanho original no topo</option><option value="hm" ${it.fill==='hm'?'selected':''}>Página horizontal, até a margem de impressão (sem cortar nada)</option><option value="vm" ${it.fill==='vm'?'selected':''}>Página vertical, até a margem de impressão (sem cortar nada)</option><option value="p" ${it.fill==='p'?'selected':''}>Foto 3x4 (tamanho real, 3 x 4 cm)</option></select></label>`;
     const cpy=it.fill==='p'?`<label style="display:block">Cópias da foto na folha: <input type="number" data-c="${i}" min="1" max="200" value="${it.copies||1}" style="width:70px;padding:4px;border:1px solid var(--bd);border-radius:6px;background:var(--bg);color:var(--tx);font:inherit"> (cabem 30 por folha)</label>`:'';
     const pr=it.pdf?`<label style="display:block">Páginas: <input type="text" data-r="${i}" value="${(it.range||'').replace(/"/g,'')}" placeholder="todas (ex: 1, 3-5)" size="18"> ${it.n?'de '+it.n:''}</label>`:'';
     const jn=(it.pdf||it.fill)?'':`<label><input type="checkbox" ${it.join?'checked':''} data-j="${i}"> Frente/verso: juntar com o próximo na mesma página</label>`;
-    d.innerHTML=`<span style="color:var(--mut);width:22px">${i+1}</span>${th}
+    d.innerHTML=`<input type="checkbox" data-s="${i}" ${it.sel?'checked':''} style="width:18px;height:18px">
+      <input type="text" data-p="${i}" value="${i+1}" size="2" inputmode="numeric" title="Digite a nova posição e aperte Enter" style="text-align:center;padding:4px">
+      ${th.replace('class="th"','class="th" draggable="true"')}
       <div class="nm"><b>${it.f.name.replace(/</g,'&lt;')}</b>${pr}${ld}${cpy}${jn}</div>
       <div class="ctl"><button data-a="up" data-i="${i}">↑</button><button data-a="dn" data-i="${i}">↓</button><button data-a="lt" data-i="${i}" title="Girar 90° para a esquerda">⟲</button><button data-a="rt" data-i="${i}" title="Girar 90° para a direita">⟳</button><button data-a="rm" data-i="${i}">✕</button></div>`;
     L.appendChild(d);
   });
+  $('#qt').textContent=items.filter(t=>t.sel).length+' marcados';
 }
+// Move um ou vários itens para a posição escolhida, mantendo a ordem entre eles
+function mover(grupo,pos){
+  if(!grupo.length||!(pos>=1))return render();
+  const resto=items.filter(t=>!grupo.includes(t));
+  resto.splice(Math.min(pos-1,resto.length),0,...grupo);
+  items=resto;render();
+}
+let ultimo=null,arrasto=[];
+$('#mv').onclick=()=>mover(items.filter(t=>t.sel),parseInt($('#dest').value));
+$('#limpa').onclick=()=>{items.forEach(t=>t.sel=false);render();};
+$('#list').addEventListener('click',e=>{
+  if(e.target.dataset.s===undefined)return;
+  const i=+e.target.dataset.s,v=e.target.checked,u=items.indexOf(ultimo);
+  if(e.shiftKey&&u>=0)for(let k=Math.min(i,u);k<=Math.max(i,u);k++)items[k].sel=v;
+  else items[i].sel=v;
+  ultimo=items[i];render();
+});
+$('#list').addEventListener('change',e=>{
+  if(e.target.dataset.p!==undefined)mover([items[+e.target.dataset.p]],parseInt(e.target.value));
+});
+$('#list').addEventListener('dragstart',e=>{
+  const r=e.target.closest('.row');if(!r)return;
+  const it=items[+r.dataset.n];
+  arrasto=it.sel?items.filter(t=>t.sel):[it];
+  e.dataTransfer.setData('text/plain','doc');
+});
+$('#list').addEventListener('dragover',e=>{
+  const r=e.target.closest('.row');if(!r||!arrasto.length)return;
+  e.preventDefault();
+  document.querySelectorAll('.alvo').forEach(x=>x.classList.remove('alvo'));
+  r.classList.add('alvo');
+});
+// Rola a tela sozinho quando o arrasto chega perto da borda
+document.addEventListener('dragover',e=>{
+  if(!arrasto.length)return;
+  if(e.clientY<130)scrollBy(0,-25);else if(e.clientY>innerHeight-90)scrollBy(0,25);
+});
+$('#list').addEventListener('drop',e=>{
+  const r=e.target.closest('.row');if(!r||!arrasto.length)return;
+  e.preventDefault();
+  const alvo=items[+r.dataset.n];
+  if(arrasto.includes(alvo))return render();
+  mover(arrasto,items.filter(t=>!arrasto.includes(t)).indexOf(alvo)+1);
+});
+document.addEventListener('dragend',()=>{arrasto=[];render();});
+
 $('#list').onclick=e=>{
   const b=e.target.closest('button');if(!b)return;
   const i=+b.dataset.i,a=b.dataset.a;
@@ -222,10 +284,57 @@ async function prep(it,extra,crop,pad){
   const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',0.92));
   return {bytes:new Uint8Array(await blob.arrayBuffer()),width:c.width,height:c.height,pxPt,fr:c.width*c.height/origArea};
 }
+// Detecta documento aberto: faixa larga e baixa, mesmo encostando nas laterais da folha
+async function aberto(it){
+  const img=await new Promise((r,j)=>{const m=new Image();m.onload=()=>r(m);m.onerror=j;m.src=it.url;});
+  const w=img.naturalWidth,h=img.naturalHeight,c=document.createElement('canvas');c.width=w;c.height=h;
+  const x=c.getContext('2d');x.drawImage(img,0,0);
+  const d=x.getImageData(0,0,w,h).data;
+  const escuro=(xx,y)=>{const k=(y*w+xx)*4;return (d[k]+d[k+1]+d[k+2])/3<220;};
+  // maior bloco contínuo de linhas (ou colunas) com conteúdo; pontinhos de sujeira ficam fora
+  const bloco=(n,conta,min,folga)=>{
+    let melhor=[0,0],ini=-1,fim=-1;
+    for(let i=0;i<n;i++)if(conta(i)>min){
+      if(ini<0||i-fim>folga)ini=i;
+      fim=i;
+      if(fim-ini>melhor[1]-melhor[0])melhor=[ini,fim];
+    }
+    return melhor;
+  };
+  const [y0,y1]=bloco(h,y=>{let n=0;for(let i=0;i<w;i+=2)if(escuro(i,y))n++;return n;},w*0.01,h*0.025);
+  const [x0,x1]=bloco(w,i=>{let n=0;for(let y=y0;y<=y1;y+=2)if(escuro(i,y))n++;return n;},(y1-y0)*0.01,w*0.08);
+  const bw=x1-x0,bh=y1-y0;
+  if(!(bw>w*0.7&&bh>h*0.08&&bh<h*0.4&&h>w))return null;
+  const p=Math.round(w*0.01),ax=Math.max(0,x0-p),ay=Math.max(0,y0-p),aw=Math.min(w,x1+p)-ax,ah=Math.min(h,y1+p)-ay;
+  const c2=document.createElement('canvas');c2.width=aw;c2.height=ah;
+  const g=c2.getContext('2d');
+  const q=it.rot%4;
+  if(q===2){g.translate(aw,ah);g.rotate(Math.PI);}
+  g.drawImage(c,ax,ay,aw,ah,0,0,aw,ah);
+  const blob=await new Promise(r=>c2.toBlob(r,'image/jpeg',0.92));
+  return {bytes:new Uint8Array(await blob.arrayBuffer()),width:aw,height:ah,pxPt:A4[0]/w};
+}
 function place(pg,img,bx,by,bw,bh,sc){
   let s=Math.min(bw/img.width,bh/img.height);if(sc)s=Math.min(s,sc);
   const w=img.width*s,h=img.height*s;
   pg.drawImage(img,{x:bx+(bw-w)/2,y:by+(bh-h)/2,width:w,height:h});
+}
+
+// PDF protegido (ex.: gov.br): o pdf-lib não descriptografa e a página sai em branco.
+// O pdf.js abre o arquivo e cada página entra como imagem (200 dpi).
+async function addProtegido(out,it,idx){
+  const doc=await pdfjsLib.getDocument({data:new Uint8Array(await it.f.arrayBuffer()),isEvalSupported:false}).promise;
+  for(const i of idx){
+    const page=await doc.getPage(i+1),base=page.getViewport({scale:1}),vp=page.getViewport({scale:200/72});
+    const c=document.createElement('canvas');c.width=Math.round(vp.width);c.height=Math.round(vp.height);
+    await page.render({canvasContext:c.getContext('2d'),viewport:vp,intent:'print'}).promise;
+    const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',0.92));
+    const im=await out.embedJpg(new Uint8Array(await blob.arrayBuffer()));
+    const pg=out.addPage([base.width,base.height]);
+    pg.drawImage(im,{x:0,y:0,width:base.width,height:base.height});
+    if(it.rot)pg.setRotation(degrees(90*it.rot));
+  }
+  await doc.destroy();
 }
 
 $('#go').onclick=async()=>{
@@ -248,6 +357,10 @@ $('#go').onclick=async()=>{
             if(!m||a<1||b>n||a>b)throw new Error(`"${it.f.name}" tem ${n} páginas, e "${part.trim()}" não é válido.`);
             for(let k=a;k<=b;k++)idx.push(k-1);
           }
+        }
+        if(src.isEncrypted){
+          await addProtegido(out,it,idx);
+          continue;
         }
         const pgs=await out.copyPages(src,idx);
         pgs.forEach(p=>{if(it.rot)p.setRotation(degrees((p.getRotation().angle+90*it.rot)%360));out.addPage(p);});
@@ -283,6 +396,17 @@ $('#go').onclick=async()=>{
         const pg=out.addPage(L);place(pg,im,0,0,L[0],L[1]);
       }else if(it.join&&items[i+1]&&!items[i+1].pdf&&!items[i+1].fill){
         const nx=items[++i];
+        const da=it.rot%2?null:await aberto(it),db=da&&!(nx.rot%2)?await aberto(nx):null;
+        if(da&&db){
+          // os dois no tamanho original, um embaixo do outro, no topo da folha
+          const pg=out.addPage(A4);let topo=A4[1]-36;
+          for(const q of [da,db]){
+            const im=await out.embedJpg(q.bytes),w=q.width*q.pxPt,h=q.height*q.pxPt;
+            pg.drawImage(im,{x:(A4[0]-w)/2,y:topo-h,width:w,height:h});
+            topo-=h+18;
+          }
+          continue;
+        }
         const pa=await prep(it,0,crop),pb=await prep(nx,0,crop);
         const a=await out.embedJpg(pa.bytes),b=await out.embedJpg(pb.bytes);
         const pg=out.addPage(A4),bw=A4[0]-2*M,bh=(A4[1]-3*M)/2,orig=$('#orig').checked;
